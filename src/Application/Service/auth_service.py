@@ -1,3 +1,6 @@
+from flask import current_app
+
+from src.Application.Service.demo_data_service import create_demo_dataset
 from src.Infrastructure.Model.user import User
 from src.config.data_base import db
 
@@ -20,6 +23,9 @@ class AuthService:
         user = User(name=name, email=email, role="analyst")
         user.set_password(password)
         db.session.add(user)
+        db.session.flush()
+        if current_app.config["SEED_SAMPLE_DATA_ON_REGISTER"]:
+            create_demo_dataset(user.id, random_seed=2026 + user.id)
         db.session.commit()
         return user.to_dict(), 201
 

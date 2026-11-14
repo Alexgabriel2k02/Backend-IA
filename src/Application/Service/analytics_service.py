@@ -194,6 +194,23 @@ class AnalyticsService:
         }
 
     @staticmethod
+    def assistant_context(user_id):
+        breakdowns = {}
+        for group_by in ("campaign", "format", "theme"):
+            groups = AnalyticsService.breakdown(user_id, group_by)
+            groups.sort(key=lambda group: group["views"], reverse=True)
+            breakdowns[group_by] = {
+                "group_count": len(groups),
+                "top_groups": groups[:20],
+            }
+        return {
+            "dashboard": AnalyticsService.dashboard(user_id),
+            "conversion_funnel": AnalyticsService.conversion_funnel(user_id),
+            "breakdowns": breakdowns,
+            "recommendations": AnalyticsService.recommendations(user_id),
+        }
+
+    @staticmethod
     def csv_text(user_id, filters=None):
         frame = AnalyticsService._frame(user_id, filters)
         if not frame.empty:

@@ -58,15 +58,24 @@ python -m pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-Edite `.env` e troque `SECRET_KEY` e `JWT_SECRET_KEY` por valores próprios. A configuração `DATABASE_URL=sqlite:///nexora.db` grava o banco em `instance/nexora.db`. Depois:
+O arquivo `.env` é opcional. Configure nele `DATABASE_URL=sqlite:///nexora.db` para usar `instance/nexora.db` (padrão) ou informe outra URL compatível com SQLAlchemy. Defina `SECRET_KEY` e `JWT_SECRET_KEY` para manter chaves estáveis entre reinicializações; se omitidas, são geradas aleatoriamente a cada execução. O arquivo do banco em `instance/` é local e ignorado pelo Git. As tabelas ausentes são criadas sem apagar ou recriar as existentes; alterações futuras de schema exigem migrações.
+
+### Acessar a demonstração pelo celular
+
+O QR code deve abrir a URL do **frontend**, não a API Flask. Na demonstração local, conecte o celular e o computador à mesma rede Wi-Fi, inicie o servidor do frontend aceitando conexões da rede (por exemplo, Vite com `--host 0.0.0.0`) e gere o QR a partir da URL local do frontend, como `http://192.168.1.25:5173`. Configure `VITE_API_URL` no frontend para `http://192.168.1.25:5000/api`, substituindo o IP pelo endereço IPv4 do computador. O backend já escuta em todas as interfaces; configure `CORS_ORIGINS` no `.env` com a origem exata do frontend, por exemplo `http://localhost:5173,http://192.168.1.25:5173`, e reinicie-o. Libere as portas do frontend e `5000` no firewall da rede privada, se necessário.
+
+Para uma demonstração pública, publique o frontend e a API em endereços acessíveis pela internet; configure `VITE_API_URL` para a URL HTTPS da API e inclua a origem HTTPS do frontend em `CORS_ORIGINS` no backend publicado. O QR deve apontar para a URL HTTPS pública do frontend. Não use endereços `localhost` no QR nem na configuração do celular: eles apontam para o próprio telefone. A pasta do frontend é separada deste repositório, então a geração/visualização do QR e a configuração do servidor Vite precisam ser implementadas nela.
+
+Para criar e carregar os dados sintéticos, defina uma senha de demonstração sem gravá-la no código ou em arquivos versionados:
 
 ```powershell
+$env:DEMO_PASSWORD = Read-Host "Senha da conta de demonstração"
 python -m scripts.init_db
 python -m scripts.seed_data
 python run.py
 ```
 
-A API ficará em `http://localhost:5000`; verifique `GET /api/health`. Para entrar com a conta de demonstração, use `demo@nexora.local` e `Nexora@12345`, ou defina `DEMO_EMAIL` e `DEMO_PASSWORD` antes de executar o seed. Troque a senha padrão em qualquer apresentação compartilhada.
+A criação das tabelas também ocorre automaticamente quando a aplicação inicia, então os scripts de inicialização são opcionais. Cada nova conta recebe uma base sintética própria (6 campanhas e 120 publicações com métricas e conversões), marcada como simulada e vinculada somente ao seu usuário. Os dados ficam no SQLite e permanecem disponíveis após reiniciar o backend. Para preencher contas antigas que ainda não tenham campanhas, execute `python -m scripts.seed_existing_users`; o script preserva contas com campanhas existentes e pode ser repetido com segurança. A carga do seed da conta demo também é idempotente. Para um banco novo, `DEMO_PASSWORD` é obrigatório; `DEMO_EMAIL` é opcional e usa `demo@nexora.local` como padrão. A API ficará em `http://localhost:5000`; verifique `GET /api/health`.
 
 Para voltar ao MySQL futuramente, configure `DATABASE_URL` com uma URI `mysql+pymysql://...` e instale o driver opcional com `python -m pip install PyMySQL`; o servidor MySQL só será necessário nessa configuração.
 
@@ -96,13 +105,26 @@ python -m unittest discover -s tests -v
 | `GET` | `/api/analysis/breakdown?by=campaign` | JWT | Compara campanha, formato ou tema (`by=campaign`, `format` ou `theme`) |
 | `GET` | `/api/recommendations` | JWT | Comparações descritivas com evidências |
 | `GET` | `/api/reports/publications.csv` | JWT | Exporta dados filtrados em CSV |
+| `POST` | `/api/assistant/chat` | JWT | Explica indicadores em linguagem simples com contexto agregado da conta |
+
+O assistente usa a API Google Gemini. Configure `GEMINI_API_KEY` somente no ambiente ou `.env` do backend (nunca no frontend nem em arquivos versionados); `GEMINI_MODEL` permite trocar o modelo e usa `gemini-2.5-flash` por padrão. Sem a chave, o endpoint retorna `503 assistant_not_configured`. O pedido deve conter `{"message":"..."}` (até 2.000 caracteres) e a resposta contém `{"answer":"..."}`. Para responder perguntas sobre desempenho, o backend envia ao Gemini totais e agrupamentos agregados da conta autenticada (campanhas, formatos e temas; até 20 grupos por categoria), além da pergunta. Não envia senha, JWT, nem títulos ou textos das publicações. O endpoint não altera os dados.
+
+Exemplo de chamada autenticada:
+
+```powershell
+Invoke-RestMethod -Method Post http://localhost:5000/api/assistant/chat `
+  -Headers @{ Authorization = "Bearer $($login.access_token)" } `
+  -ContentType 'application/json' `
+  -Body '{"message":"Explique meus resultados em linguagem simples"}'
+```
 
 Exemplo de login e chamada autenticada:
 
 ```powershell
+$demoEmail = if ($env:DEMO_EMAIL) { $env:DEMO_EMAIL } else { 'demo@nexora.local' }
 $login = Invoke-RestMethod -Method Post http://localhost:5000/api/auth/login `
   -ContentType 'application/json' `
-  -Body '{"email":"demo@nexora.local","password":"Nexora@12345"}'
+  -Body (@{ email = $demoEmail; password = $env:DEMO_PASSWORD } | ConvertTo-Json)
 Invoke-RestMethod http://localhost:5000/api/dashboard `
   -Headers @{ Authorization = "Bearer $($login.access_token)" }
 ```
