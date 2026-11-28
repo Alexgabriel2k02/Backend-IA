@@ -5,7 +5,8 @@ class Metric(db.Model):
     __tablename__ = "metricas"
     __table_args__ = (
         db.CheckConstraint(
-            "views >= 0 AND likes >= 0 AND comments >= 0 AND shares >= 0 AND clicks >= 0",
+            "views >= 0 AND reach >= 0 AND likes >= 0 AND comments >= 0 "
+            "AND shares >= 0 AND clicks >= 0",
             name="ck_metricas_nonnegative",
         ),
     )
@@ -18,6 +19,8 @@ class Metric(db.Model):
         unique=True,
     )
     views = db.Column(db.Integer, nullable=False, default=0)
+    reach = db.Column(db.Integer, nullable=False, default=0)
+    reach_available = db.Column(db.Boolean, nullable=False, default=False)
     likes = db.Column(db.Integer, nullable=False, default=0)
     comments = db.Column(db.Integer, nullable=False, default=0)
     shares = db.Column(db.Integer, nullable=False, default=0)
@@ -30,6 +33,8 @@ class Metric(db.Model):
     def to_dict(self):
         return {
             "views": self.views,
+            "reach": self.reach,
+            "reach_available": self.reach_available,
             "likes": self.likes,
             "comments": self.comments,
             "shares": self.shares,

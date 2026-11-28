@@ -12,6 +12,7 @@ class Publication(db.Model):
     theme = db.Column(db.String(100), nullable=False)
     format = db.Column(db.String(30), nullable=False)
     caption = db.Column(db.Text)
+    instagram_media_id = db.Column(db.String(100))
     published_at = db.Column(db.DateTime, nullable=False, index=True)
     link = db.Column(db.String(500))
     campaign = db.relationship("Campaign", back_populates="publications")
@@ -29,10 +30,17 @@ class Publication(db.Model):
             "id": self.id,
             "campaign_id": self.campaign_id,
             "campaign_name": self.campaign.name if self.campaign else None,
+            "is_simulated": self.campaign.is_simulated if self.campaign else False,
+            "data_source": (
+                "simulated" if self.campaign and self.campaign.is_simulated
+                else "recorded" if metric or conversion
+                else "unmeasured"
+            ),
             "title": self.title,
             "theme": self.theme,
             "format": self.format,
             "caption": self.caption,
+            "instagram_media_id": self.instagram_media_id,
             "published_at": self.published_at.isoformat() if self.published_at else None,
             "link": self.link,
             "metrics": metric.to_dict() if metric else None,

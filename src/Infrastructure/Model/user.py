@@ -15,6 +15,9 @@ class User(db.Model):
     campaigns = db.relationship(
         "Campaign", back_populates="owner", cascade="all, delete-orphan"
     )
+    caption_experiments = db.relationship(
+        "CaptionExperiment", cascade="all, delete-orphan"
+    )
 
     def set_password(self, password):
         self.password_hash = generate_password_hash(password, method="pbkdf2:sha256")

@@ -28,6 +28,9 @@ class CampaignService:
         status = data.get("status", "planned")
         if not isinstance(status, str) or status not in {"planned", "active", "completed", "paused"}:
             return {"error": "invalid_status", "message": "Status deve ser planned, active, completed ou paused."}, 400
+        is_simulated = data.get("is_simulated", False)
+        if not isinstance(is_simulated, bool):
+            return {"error": "invalid_input", "message": "is_simulated deve ser booleano."}, 400
         if data.get("description") is not None and not isinstance(data["description"], str):
             return {"error": "invalid_input", "message": "A descrição deve ser texto."}, 400
         try:
@@ -44,6 +47,7 @@ class CampaignService:
             start_date=start_date,
             end_date=end_date,
             status=status,
+            is_simulated=is_simulated,
             created_by=user_id,
         )
         db.session.add(campaign)
@@ -59,6 +63,8 @@ class CampaignService:
         campaign = CampaignService.get_campaign(campaign_id, user_id)
         if not campaign:
             return {"error": "not_found", "message": "Campanha não encontrada."}, 404
+        if "is_simulated" in data and not isinstance(data["is_simulated"], bool):
+            return {"error": "invalid_input", "message": "is_simulated deve ser booleano."}, 400
         if "name" in data:
             raw_name = data.get("name")
             if not isinstance(raw_name, str):
@@ -75,6 +81,8 @@ class CampaignService:
             if not isinstance(data["status"], str) or data["status"] not in {"planned", "active", "completed", "paused"}:
                 return {"error": "invalid_status", "message": "Status deve ser planned, active, completed ou paused."}, 400
             campaign.status = data["status"]
+        if "is_simulated" in data:
+            campaign.is_simulated = data["is_simulated"]
         try:
             if "start_date" in data:
                 campaign.start_date = date.fromisoformat(data["start_date"]) if data["start_date"] else None
@@ -118,8 +126,14 @@ class CampaignService:
         content_format = content_format.strip().lower()
         if not title or not theme or content_format not in {"reels", "carousel", "image"}:
             return {"error": "invalid_input", "message": "Informe título, tema e formato reels, carousel ou image."}, 400
-        if any(data.get(field) is not None and not isinstance(data[field], str) for field in ("caption", "link")):
-            return {"error": "invalid_input", "message": "Legenda e link devem ser texto."}, 400
+        if any(
+            data.get(field) is not None and not isinstance(data[field], str)
+            for field in ("caption", "link", "instagram_media_id")
+        ):
+            return {"error": "invalid_input", "message": "Legenda, link e ID do Instagram devem ser texto."}, 400
+        instagram_media_id = data.get("instagram_media_id")
+        if instagram_media_id and len(instagram_media_id.strip()) > 100:
+            return {"error": "invalid_input", "message": "O ID de mídia do Instagram deve ter até 100 caracteres."}, 400
         try:
             published_at = datetime.fromisoformat(data["published_at"])
         except (KeyError, TypeError, ValueError):
@@ -131,6 +145,7 @@ class CampaignService:
             theme=theme,
             format=content_format,
             caption=data.get("caption"),
+            instagram_media_id=instagram_media_id.strip() if instagram_media_id else None,
             published_at=published_at,
             link=data.get("link"),
         )
@@ -145,13 +160,15 @@ class CampaignService:
         ).first()
         if not publication:
             return {"error": "not_found", "message": "Publicação não encontrada."}, 404
-        for field in ("title", "theme", "caption", "link"):
+        for field in ("title", "theme", "caption", "link", "instagram_media_id"):
             if field in data:
                 value = data[field]
                 if value is not None and not isinstance(value, str):
                     return {"error": "invalid_input", "message": f"O campo {field} deve ser texto."}, 400
                 if field in {"title", "theme"} and not (value or "").strip():
                     return {"error": "invalid_input", "message": f"O campo {field} não pode ser vazio."}, 400
+                if field == "instagram_media_id" and value and len(value.strip()) > 100:
+                    return {"error": "invalid_input", "message": "O ID de mídia do Instagram deve ter até 100 caracteres."}, 400
                 setattr(publication, field, value.strip() if isinstance(value, str) else value)
         if "format" in data:
             raw_format = data.get("format")
@@ -202,5 +219,7 @@ class CampaignService:
             db.session.add(record)
         for field, value in values.items():
             setattr(record, field, value)
+        if "reach" in values:
+            record.reach_available = True
         db.session.commit()
         return record.to_dict(), 200

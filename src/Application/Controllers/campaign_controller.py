@@ -71,7 +71,7 @@ class CampaignController:
             publication_id,
             request.get_json(silent=True) or {},
             int(get_jwt_identity()),
-            ("views", "likes", "comments", "shares", "clicks"),
+            ("views", "reach", "likes", "comments", "shares", "clicks"),
         )
         return jsonify(result), status
 

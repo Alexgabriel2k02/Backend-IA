@@ -14,19 +14,89 @@ THEMES = [
     "organizacao financeira",
 ]
 FORMATS = ["reels", "carousel", "image"]
-FORMAT_MULTIPLIER = {"reels": 1.25, "carousel": 1.0, "image": 0.82}
-THEME_MULTIPLIER = {
-    "educacao financeira": 1.08,
-    "investimentos": 1.12,
-    "cartao de credito": 0.94,
-    "economia": 0.9,
-    "planejamento financeiro": 1.16,
-    "organizacao financeira": 1.04,
-}
+LEGACY_DEMO_CAPTION = "Legenda fictícia para demonstração acadêmica."
+CAPTION_HOOKS = [
+    "Descubra um passo para entender {theme}.",
+    "Aprenda conceitos básicos sobre {theme}.",
+    "Como começar a refletir sobre {theme}.",
+    "Dicas educativas para conversar sobre {theme}.",
+    "Saiba mais sobre {theme} com este conteúdo.",
+]
+CAPTION_CALLS_TO_ACTION = [
+    "Salve para consultar depois.",
+    "Confira outros conteúdos educativos.",
+    "Conheça o app e avalie os recursos disponíveis.",
+    "Compartilhe com alguém que gostaria de aprender.",
+]
 
 
-def _bounded_count(value, upper):
-    return max(0, min(int(value), int(upper)))
+def upgrade_legacy_demo_captions():
+    publications = (
+        Publication.query.join(Campaign)
+        .filter(
+            Campaign.is_simulated.is_(True),
+            Publication.caption == LEGACY_DEMO_CAPTION,
+        )
+        .order_by(Publication.id)
+        .all()
+    )
+    for publication in publications:
+        seed = publication.campaign.created_by * 1009 + publication.id * 7919
+        randomizer = random.Random(seed)
+        publication.caption = (
+            f"{randomizer.choice(CAPTION_HOOKS).format(theme=publication.theme)} "
+            f"{randomizer.choice(CAPTION_CALLS_TO_ACTION)}"
+        )
+    if publications:
+        db.session.commit()
+    return len(publications)
+
+
+def seed_demo_performance(user_id=None):
+    query = (
+        Publication.query.join(Campaign)
+        .filter(Campaign.is_simulated.is_(True))
+        .order_by(Publication.id)
+    )
+    if user_id is not None:
+        query = query.filter(Campaign.created_by == user_id)
+
+    seeded = 0
+    for publication in query.all():
+        campaign = publication.campaign
+        randomizer = random.Random(campaign.created_by * 1_000_003 + publication.id * 7_919)
+        metric = publication.metric
+        if metric is None:
+            reach = randomizer.randint(2_500, 25_000)
+            metric = Metric(
+                publication_id=publication.id,
+                reach=reach,
+                reach_available=True,
+                views=round(reach * randomizer.uniform(1.05, 1.65)),
+                likes=round(reach * randomizer.uniform(0.02, 0.11)),
+                comments=round(reach * randomizer.uniform(0.001, 0.015)),
+                shares=round(reach * randomizer.uniform(0.001, 0.01)),
+                clicks=max(1, round(reach * randomizer.uniform(0.012, 0.065))),
+            )
+            db.session.add(metric)
+            publication.metric = metric
+            seeded += 1
+
+        if publication.conversion is None:
+            downloads = round(metric.clicks * randomizer.uniform(0.35, 0.8))
+            signups = round(downloads * randomizer.uniform(0.35, 0.8))
+            active_users = round(signups * randomizer.uniform(0.4, 0.9))
+            conversion = Conversion(
+                publication_id=publication.id,
+                downloads=downloads,
+                signups=signups,
+                active_users=active_users,
+            )
+            db.session.add(conversion)
+            publication.conversion = conversion
+            seeded += 1
+
+    return seeded
 
 
 def create_demo_dataset(user_id, random_seed=2026):
@@ -65,46 +135,19 @@ def create_demo_dataset(user_id, random_seed=2026):
                 randomizer.randint(1, 28),
                 randomizer.randint(8, 20),
             )
-            views = randomizer.randint(2500, 52000)
-            multiplier = FORMAT_MULTIPLIER[content_format] * THEME_MULTIPLIER[theme]
-            likes = _bounded_count(views * randomizer.uniform(0.025, 0.095), views)
-            comments = _bounded_count(views * randomizer.uniform(0.001, 0.012), views)
-            shares = _bounded_count(
-                views * randomizer.uniform(0.002, 0.018) * multiplier, views
-            )
-            clicks = _bounded_count(
-                views * randomizer.uniform(0.008, 0.035) * multiplier, views
-            )
-            downloads = _bounded_count(
-                clicks * randomizer.uniform(0.18, 0.62), clicks
-            )
-            signups = _bounded_count(
-                downloads * randomizer.uniform(0.22, 0.72), downloads
-            )
-            active_users = _bounded_count(
-                signups * randomizer.uniform(0.28, 0.82), signups
+            caption = (
+                f"{randomizer.choice(CAPTION_HOOKS).format(theme=theme)} "
+                f"{randomizer.choice(CAPTION_CALLS_TO_ACTION)}"
             )
             publication = Publication(
                 campaign=campaign,
                 title=f"Conteudo {post_index + 1:02d} - {theme.title()}",
                 theme=theme,
                 format=content_format,
-                caption="Legenda fictícia para demonstração acadêmica.",
+                caption=caption,
                 published_at=published_at,
             )
             db.session.add(publication)
-            db.session.add(Metric(
-                publication=publication,
-                views=views,
-                likes=likes,
-                comments=comments,
-                shares=shares,
-                clicks=clicks,
-            ))
-            db.session.add(Conversion(
-                publication=publication,
-                downloads=downloads,
-                signups=signups,
-                active_users=active_users,
-            ))
+    db.session.flush()
+    seed_demo_performance(user_id)
     return True
